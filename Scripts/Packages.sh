@@ -65,6 +65,9 @@ UPDATE_PACKAGE() {
 # UPDATE_PACKAGE "luci-app-oaf" "destan19/OpenAppFilter" "master"
 # UPDATE_PACKAGE "honk" "QiuSimons/luci-app-honk" "master"
 # UPDATE_PACKAGE "ddnsto" "linkease/ddnsto-openwrt-package" "main"
+# 主题 argon：锁定 v2.4.8-hotfix（PKG_VERSION 2.4.8, release 20261008）
+# 注意：上游没有名为 v2.4.8-hotfix 的 tag，只有 release/v2.4.8-hotfix 分支，
+#       故此处按分支引用；若要绝对冻结，可改成该分支提交 9f5d1e7。
 UPDATE_PACKAGE "argon" "jerrykuku/luci-theme-argon" "release/v2.4.8-hotfix"
 UPDATE_PACKAGE "argon-config" "jerrykuku/luci-app-argon-config" "v2.5.0-beta.1"
 # UPDATE_PACKAGE "aurora" "eamonxg/luci-theme-aurora" "master"
@@ -99,6 +102,22 @@ UPDATE_PACKAGE "quickfile" "sbwml/luci-app-quickfile" "main"
 UPDATE_PACKAGE "timecontrol" "sirpdboy/luci-app-timecontrol" "main"
 UPDATE_PACKAGE "viking" "VIKINGYFY/packages" "main" "" "axonhub gecoosac sing-box luci-app-homeproxy luci-app-timewol luci-app-wolplus luci-app-wolultra"
 UPDATE_PACKAGE "vnt" "lmq8267/luci-app-vnt" "main"
+
+# OpenAppFilter（应用过滤）：仓库内是 luci-app-oaf / oaf / open-app-filter 三个包，
+# 需整仓克隆后把三个目录一起放进 ./package，单独提取会缺 kmod-oaf 与 appfilter。
+OAF_REPO="./OpenAppFilter"
+if [ ! -d "./package/luci-app-oaf" ]; then
+	git clone --depth=1 --single-branch --branch master \
+		https://github.com/destan19/OpenAppFilter.git "$OAF_REPO"
+	for OAF_PKG in luci-app-oaf oaf open-app-filter; do
+		rm -rf "./package/$OAF_PKG"
+		cp -a "$OAF_REPO/$OAF_PKG" ./package/
+	done
+	rm -rf "$OAF_REPO"
+	echo "OpenAppFilter packages installed"
+else
+	echo "./package/luci-app-oaf already exists; skip cloning OpenAppFilter"
+fi
 
 #更新软件包版本
 UPDATE_VERSION() {

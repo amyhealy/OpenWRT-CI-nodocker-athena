@@ -24,6 +24,12 @@ CONFIG_PACKAGE_luci-app-vsftpd=y
 CONFIG_PACKAGE_luci-app-zerotier=y
 CONFIG_PACKAGE_luci-app-vnstat2=y
 CONFIG_PACKAGE_vnstat2=y
+
+#应用过滤 OpenAppFilter（上游已把 luci-app-appfilter 更名为 luci-app-oaf）
+CONFIG_PACKAGE_luci-app-oaf=y
+CONFIG_PACKAGE_kmod-oaf=y
+CONFIG_PACKAGE_appfilter=y
+CONFIG_PACKAGE_luci-lib-jsonc=y
 CONFIG_PACKAGE_luci-app-argon-config=y
 CONFIG_PACKAGE_luci-theme-argon=y
 CONFIG_PACKAGE_luci-app-athena-led=y
