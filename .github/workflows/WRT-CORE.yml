@@ -249,6 +249,15 @@ jobs:
           HONK_PINS="$(bash "$HONK_DIR/honk_toolchain.sh")"
           eval "$HONK_PINS"
 
+          # honk_toolchain.sh 输出的 ZIG_VERSION 是 "latest"，但 ziglang 没有
+          # /download/latest/ 这个目录，直接拼 URL 会 404；这里从 index.json
+          # 解析出当前最新稳定版（首个非 master 的键）。
+          if [ "$ZIG_VERSION" = "latest" ]; then
+            ZIG_VERSION="$(curl -fsSL --retry 3 https://ziglang.org/download/index.json \
+              | python3 -c 'import sys,json; d=json.load(sys.stdin); print(next(k for k in d if k != "master"))')"
+            echo "Resolved Zig latest -> $ZIG_VERSION"
+          fi
+
           echo "Required Zig: $ZIG_VERSION"
           echo "Required bpf-linker: $BPF_LINKER_VERSION"
 
