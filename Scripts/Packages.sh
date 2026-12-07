@@ -62,7 +62,7 @@ UPDATE_PACKAGE() {
 
 # UPDATE_PACKAGE "包名" "项目地址" "项目分支" "pkg/name，可选，pkg为从大杂烩中单独提取包名插件；name为重命名为包名"
 
-# UPDATE_PACKAGE "honk" "szwjp/luci-app-honk" "main"   # 见文件末尾的整仓克隆逻辑
+# UPDATE_PACKAGE "honk" "kenzok8/openwrt-honk" "main"   # 见文件末尾的整仓克隆逻辑
 # UPDATE_PACKAGE "ddnsto" "linkease/ddnsto-openwrt-package" "main"
 # 主题 argon：锁定官方 tag v2.4.8（annotated tag → 提交 9f5d1e7，
 # PKG_VERSION 2.4.8 / PKG_RELEASE 20261008）。用 tag 而非分支，上游分支再动也不会漂移。
@@ -171,46 +171,27 @@ if [ -f "$GITHUB_WORKSPACE/Scripts/PRIVATE.sh" ]; then
 	source "$GITHUB_WORKSPACE/Scripts/PRIVATE.sh"
 fi
 
-# Honk（szwjp/luci-app-honk）：仓库内含 honk 核心包与 luci-app-honk 两个包。
-# 核心不在这里编译——honk/Makefile 的 Build/Compile 是空的，PKG_SOURCE 直接取发布页
-# 上的预编译 honk-core 归档（aarch64 / armv7 / x86_64）。但它默认的 PKG_SOURCE_URL
-# 指向 releases/download/staging/，仓库里并没有名为 staging 的 release（实测 404），
-# 真正的资产挂在滚动更新的 source-<id> 预发布下面。所以克隆后把该预发布里的
-# generated-stage.mk / generated-doona-stage.mk 落到包目录：Makefile 用 -include
-# 读取它们，从而拿到真实的下载地址、资产名和 sha256。
-HONK_DIR="./package/honk"
-HONK_PKG="$HONK_DIR/honk"
-if [ ! -d "$HONK_DIR/luci-app-honk" ]; then
-	rm -rf "$HONK_DIR"
+# Honk（kenzok8/openwrt-honk）：仓库里 honk 与 luci-app-honk 是两个并列的包，
+# 没有大杂烩目录，整仓克隆后分别拷进 ./package。
+# 两个包的 Build/Compile 都是空的：honk 核心和 Doona 面板都是预编译归档，
+# Makefile 里已经把下载地址钉死在不可变的 release tag（HONK_SOURCE_TAG）上，
+# 连同 sha256 一起写死，所以既不需要 Zig / Rust / Node 工具链，也不需要
+# generated-stage.mk 之类的覆盖文件，直接 feed 式下载即可。
+# 依赖：内核要开 DEBUG_INFO_BTF（CO-RE eBPF，没 BTF 起不来，见 GENERAL.txt）；
+#       v2ray-geoip / v2ray-geosite 由 immortalwrt/packages 的 v2ray-geodata 提供。
+HONK_REPO="./openwrt-honk"
+if [ ! -d "./package/honk" ] || [ ! -d "./package/luci-app-honk" ]; then
+	rm -rf "$HONK_REPO"
 	git clone --depth=1 --single-branch --branch main \
-		https://github.com/szwjp/luci-app-honk.git "$HONK_DIR"
-
-	# 未认证的 GitHub API 每小时只有 60 次，工作流里带了 GITHUB_TOKEN 就用它
-	HONK_CURL=()
-	if [ -n "${GITHUB_TOKEN:-}" ]; then
-		HONK_CURL=(-H "Authorization: Bearer $GITHUB_TOKEN")
-	fi
-	HONK_TAG="$(curl -fsSL "${HONK_CURL[@]}" \
-		"https://api.github.com/repos/szwjp/luci-app-honk/releases?per_page=30" 2>/dev/null \
-		| jq -r '[.[] | select(.tag_name | startswith("source-"))][0].tag_name // empty' 2>/dev/null \
-		|| true)"
-
-	if [ -n "$HONK_TAG" ] && [ "$HONK_TAG" != "null" ]; then
-		for STAGE_FILE in generated-stage.mk generated-doona-stage.mk; do
-			if curl -fsSL --retry 3 \
-				"https://github.com/szwjp/luci-app-honk/releases/download/$HONK_TAG/$STAGE_FILE" \
-				-o "$HONK_PKG/$STAGE_FILE" && [ -s "$HONK_PKG/$STAGE_FILE" ]; then
-				echo "honk: $STAGE_FILE pinned from $HONK_TAG"
-			else
-				rm -f "$HONK_PKG/$STAGE_FILE"
-				echo "!! honk: $STAGE_FILE unavailable; core download stays on the broken staging URL"
-			fi
-		done
-	else
-		echo "!! honk: no source-* release found; core download will fail"
-	fi
+		https://github.com/kenzok8/openwrt-honk.git "$HONK_REPO"
+	for HONK_PKG in honk luci-app-honk; do
+		rm -rf "./package/$HONK_PKG"
+		cp -a "$HONK_REPO/$HONK_PKG" "./package/$HONK_PKG"
+	done
+	rm -rf "$HONK_REPO"
+	echo "Honk packages installed from kenzok8/openwrt-honk"
 else
-	echo "$HONK_DIR already exists; skip cloning Honk"
+	echo "./package/honk already exists; skip cloning Honk"
 fi
 
 # DDNSTO 仓库包含 ddnsto 后端和 luci-app-ddnsto
