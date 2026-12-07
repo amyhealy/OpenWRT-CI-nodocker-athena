@@ -62,8 +62,7 @@ UPDATE_PACKAGE() {
 
 # UPDATE_PACKAGE "包名" "项目地址" "项目分支" "pkg/name，可选，pkg为从大杂烩中单独提取包名插件；name为重命名为包名"
 
-# UPDATE_PACKAGE "luci-app-oaf" "destan19/OpenAppFilter" "master"
-# UPDATE_PACKAGE "honk" "QiuSimons/luci-app-honk" "master"
+# UPDATE_PACKAGE "honk" "szwjp/luci-app-honk" "main"   # 见文件末尾的整仓克隆逻辑
 # UPDATE_PACKAGE "ddnsto" "linkease/ddnsto-openwrt-package" "main"
 # 主题 argon：锁定官方 tag v2.4.8（annotated tag → 提交 9f5d1e7，
 # PKG_VERSION 2.4.8 / PKG_RELEASE 20261008）。用 tag 而非分支，上游分支再动也不会漂移。
@@ -121,21 +120,7 @@ UPDATE_PACKAGE "timecontrol" "sirpdboy/luci-app-timecontrol" "main"
 UPDATE_PACKAGE "viking" "VIKINGYFY/packages" "main" "" "axonhub gecoosac sing-box luci-app-homeproxy luci-app-timewol luci-app-wolplus luci-app-wolultra"
 UPDATE_PACKAGE "vnt" "lmq8267/luci-app-vnt" "main"
 
-# OpenAppFilter（应用过滤）：仓库内是 luci-app-oaf / oaf / open-app-filter 三个包，
-# 需整仓克隆后把三个目录一起放进 ./package，单独提取会缺 kmod-oaf 与 appfilter。
-OAF_REPO="./OpenAppFilter"
-if [ ! -d "./package/luci-app-oaf" ]; then
-	git clone --depth=1 --single-branch --branch master \
-		https://github.com/destan19/OpenAppFilter.git "$OAF_REPO"
-	for OAF_PKG in luci-app-oaf oaf open-app-filter; do
-		rm -rf "./package/$OAF_PKG"
-		cp -a "$OAF_REPO/$OAF_PKG" ./package/
-	done
-	rm -rf "$OAF_REPO"
-	echo "OpenAppFilter packages installed"
-else
-	echo "./package/luci-app-oaf already exists; skip cloning OpenAppFilter"
-fi
+# OpenAppFilter（应用过滤）已移除：luci-app-oaf / kmod-oaf / appfilter 三个包不再克隆与编译
 
 #更新软件包版本
 UPDATE_VERSION() {
@@ -186,11 +171,44 @@ if [ -f "$GITHUB_WORKSPACE/Scripts/PRIVATE.sh" ]; then
 	source "$GITHUB_WORKSPACE/Scripts/PRIVATE.sh"
 fi
 
-# Honk 仓库包含 honk 和 luci-app-honk 两个包
+# Honk（szwjp/luci-app-honk）：仓库内含 honk 核心包与 luci-app-honk 两个包。
+# 核心不在这里编译——honk/Makefile 的 Build/Compile 是空的，PKG_SOURCE 直接取发布页
+# 上的预编译 honk-core 归档（aarch64 / armv7 / x86_64）。但它默认的 PKG_SOURCE_URL
+# 指向 releases/download/staging/，仓库里并没有名为 staging 的 release（实测 404），
+# 真正的资产挂在滚动更新的 source-<id> 预发布下面。所以克隆后把该预发布里的
+# generated-stage.mk / generated-doona-stage.mk 落到包目录：Makefile 用 -include
+# 读取它们，从而拿到真实的下载地址、资产名和 sha256。
 HONK_DIR="./package/honk"
-if [ ! -d "$HONK_DIR" ]; then
-	git clone --depth=1 --single-branch --branch master \
-		https://github.com/QiuSimons/luci-app-honk.git "$HONK_DIR"
+HONK_PKG="$HONK_DIR/honk"
+if [ ! -d "$HONK_DIR/luci-app-honk" ]; then
+	rm -rf "$HONK_DIR"
+	git clone --depth=1 --single-branch --branch main \
+		https://github.com/szwjp/luci-app-honk.git "$HONK_DIR"
+
+	# 未认证的 GitHub API 每小时只有 60 次，工作流里带了 GITHUB_TOKEN 就用它
+	HONK_CURL=()
+	if [ -n "${GITHUB_TOKEN:-}" ]; then
+		HONK_CURL=(-H "Authorization: Bearer $GITHUB_TOKEN")
+	fi
+	HONK_TAG="$(curl -fsSL "${HONK_CURL[@]}" \
+		"https://api.github.com/repos/szwjp/luci-app-honk/releases?per_page=30" 2>/dev/null \
+		| jq -r '[.[] | select(.tag_name | startswith("source-"))][0].tag_name // empty' 2>/dev/null \
+		|| true)"
+
+	if [ -n "$HONK_TAG" ] && [ "$HONK_TAG" != "null" ]; then
+		for STAGE_FILE in generated-stage.mk generated-doona-stage.mk; do
+			if curl -fsSL --retry 3 \
+				"https://github.com/szwjp/luci-app-honk/releases/download/$HONK_TAG/$STAGE_FILE" \
+				-o "$HONK_PKG/$STAGE_FILE" && [ -s "$HONK_PKG/$STAGE_FILE" ]; then
+				echo "honk: $STAGE_FILE pinned from $HONK_TAG"
+			else
+				rm -f "$HONK_PKG/$STAGE_FILE"
+				echo "!! honk: $STAGE_FILE unavailable; core download stays on the broken staging URL"
+			fi
+		done
+	else
+		echo "!! honk: no source-* release found; core download will fail"
+	fi
 else
 	echo "$HONK_DIR already exists; skip cloning Honk"
 fi
@@ -204,12 +222,15 @@ else
 	echo "$DDNSTO_DIR already exists; skip cloning DDNSTO"
 fi
 
-VMLINUX_BTF_DIR="./package/vmlinux-btf"
-
-if [ ! -d "$VMLINUX_BTF_DIR" ]; then
-	git clone --depth=1 --single-branch --branch master \
-		https://github.com/QiuSimons/vmlinux-btf.git "$VMLINUX_BTF_DIR"
-else
-	echo "$VMLINUX_BTF_DIR already exists; skip cloning vmlinux-btf"
-fi
+# vmlinux-btf（QiuSimons）：为没有内核 BTF 的固件现场生成一份 BTF。
+# 本仓库已打开 CONFIG_KERNEL_DEBUG_INFO_BTF，内核自己就产出 /sys/kernel/btf/vmlinux，
+# 这个包只剩"再编一遍内核头文件"的开销，故停用。要恢复就去掉下面的注释与 GENERAL.txt 里的注释。
+#VMLINUX_BTF_DIR="./package/vmlinux-btf"
+#
+#if [ ! -d "$VMLINUX_BTF_DIR" ]; then
+#	git clone --depth=1 --single-branch --branch master \
+#		https://github.com/QiuSimons/vmlinux-btf.git "$VMLINUX_BTF_DIR"
+#else
+#	echo "$VMLINUX_BTF_DIR already exists; skip cloning vmlinux-btf"
+#fi
 

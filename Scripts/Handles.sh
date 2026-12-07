@@ -44,3 +44,29 @@ FIX "mini-diskmanager" "$PACKAGE_PATH/luci-app-mini-diskmanager" sed -i "s/servi
 #修改natmapt菜单位置
 FIX "natmapt" "$PACKAGE_PATH/luci-app-natmapt" sed -i "s/network/services/g" \
 	"$PACKAGE_PATH/luci-app-natmapt/root/usr/share/luci/menu.d/luci-app-natmap.json"
+
+#修改athena-led菜单位置
+#上游自建了一个顶级 "Control" 菜单（admin/control，firstchild），整份重写成
+#挂在「服务」下的单页，避免侧边栏再多出一个只有一项的顶级入口。
+ATHENA_LED_MENU="$PACKAGE_PATH/emortal/luci-app-athena-led/root/usr/share/luci/menu.d/luci-app-athena-led.json"
+if [ -f "$ATHENA_LED_MENU" ]; then
+	cat > "$ATHENA_LED_MENU" <<'EOF'
+{
+	"admin/services/athena_led": {
+		"title": "Athena LED Ctrl",
+		"order": 80,
+		"action": {
+			"type": "view",
+			"path": "athena_led"
+		},
+		"depends": {
+			"acl": [ "luci-app-athena-led" ],
+			"uci": { "athena_led": true }
+		}
+	}
+}
+EOF
+	echo "athena-led menu moved to services!"
+else
+	echo "athena-led not found; menu left untouched"
+fi

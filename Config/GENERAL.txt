@@ -25,17 +25,19 @@ CONFIG_PACKAGE_luci-app-zerotier=y
 CONFIG_PACKAGE_luci-app-vnstat2=y
 CONFIG_PACKAGE_vnstat2=y
 
-#应用过滤 OpenAppFilter（上游已把 luci-app-appfilter 更名为 luci-app-oaf）
-CONFIG_PACKAGE_luci-app-oaf=y
-CONFIG_PACKAGE_kmod-oaf=y
-CONFIG_PACKAGE_appfilter=y
-CONFIG_PACKAGE_luci-lib-jsonc=y
+#应用过滤 OpenAppFilter 已移除（luci-app-oaf / kmod-oaf / appfilter 三个包不再编译）
 CONFIG_PACKAGE_luci-app-argon-config=y
 CONFIG_PACKAGE_luci-theme-argon=y
 CONFIG_PACKAGE_luci-app-athena-led=y
 CONFIG_PACKAGE_luci-app-wolultra=n
 CONFIG_PACKAGE_luci-app-ddnsto=y
+#Honk 透明代理（szwjp/luci-app-honk）：honk 核心 + Doona 面板 + LuCI 运维界面
+#honk 的 Makefile 里写死了 @KERNEL_DEBUG_INFO_BTF 依赖，内核必须真正带 BTF，
+#否则两个包在 defconfig 阶段会被静默丢弃（vmlinux-btf 只是运行期的后备路径）
+CONFIG_PACKAGE_honk=y
 CONFIG_PACKAGE_luci-app-honk=y
+CONFIG_KERNEL_DEBUG_INFO=y
+CONFIG_KERNEL_DEBUG_INFO_BTF=y
 
 
 
@@ -105,7 +107,9 @@ CONFIG_PACKAGE_kmod-veth=y
 CONFIG_PACKAGE_kmod-wireguard=y
 #组件调整
 
-CONFIG_PACKAGE_vmlinux-btf=y
+#内核已直接产出 BTF（/sys/kernel/btf/vmlinux），vmlinux-btf 的"无 BTF 内核兜底"不再需要：
+#它要把整套内核头文件编成一个带 DWARF 的对象再跑 pahole，又慢又容易跟着内核版本失配。
+#CONFIG_PACKAGE_vmlinux-btf=y
 CONFIG_NSS_FIRMWARE_VERSION_12_5=y
 # CONFIG_NSS_FIRMWARE_VERSION_11_4 is not set
 CONFIG_PACKAGE_printer-support=y
