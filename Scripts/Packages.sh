@@ -65,10 +65,9 @@ UPDATE_PACKAGE() {
 # UPDATE_PACKAGE "luci-app-oaf" "destan19/OpenAppFilter" "master"
 # UPDATE_PACKAGE "honk" "QiuSimons/luci-app-honk" "master"
 # UPDATE_PACKAGE "ddnsto" "linkease/ddnsto-openwrt-package" "main"
-# 主题 argon：锁定 v2.4.8-hotfix（PKG_VERSION 2.4.8, release 20261008）
-# 注意：上游没有名为 v2.4.8-hotfix 的 tag，只有 release/v2.4.8-hotfix 分支，
-#       故此处按分支引用；若要绝对冻结，可改成该分支提交 9f5d1e7。
-UPDATE_PACKAGE "argon" "jerrykuku/luci-theme-argon" "release/v2.4.8-hotfix"
+# 主题 argon：锁定官方 tag v2.4.8（annotated tag → 提交 9f5d1e7，
+# PKG_VERSION 2.4.8 / PKG_RELEASE 20261008）。用 tag 而非分支，上游分支再动也不会漂移。
+UPDATE_PACKAGE "argon" "jerrykuku/luci-theme-argon" "v2.4.8"
 UPDATE_PACKAGE "argon-config" "jerrykuku/luci-app-argon-config" "v2.5.0-beta.1"
 # UPDATE_PACKAGE "aurora" "eamonxg/luci-theme-aurora" "master"
 # UPDATE_PACKAGE "aurora-config" "eamonxg/luci-app-aurora-config" "master"
