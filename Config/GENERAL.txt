@@ -32,18 +32,29 @@ CONFIG_PACKAGE_luci-app-athena-led=y
 CONFIG_PACKAGE_luci-app-wolultra=n
 CONFIG_PACKAGE_luci-app-ddnsto=y
 #Honk 透明代理（kenzok8/openwrt-honk）：honk 核心 + Doona 面板 + LuCI 运维界面
-#honk 核心是 CO-RE eBPF，要求 Linux 6.12+ 且内核自带 BTF（/sys/kernel/btf/vmlinux），
-#没 BTF 会直接拒绝启动（kernel_requirements_unmet），所以内核必须真开 DEBUG_INFO_BTF。
-#核心与 Doona 都是 release 上的预编译归档，不需要 Zig/Rust/Node 工具链。
+#honk 核心是 CO-RE eBPF，要求 Linux 6.12+ 并且能读到 BTF，否则启动检查直接
+#报 kernel_btf_missing。核心与 Doona 都是 release 上的预编译归档，不需要
+#Zig/Rust/Node 工具链。
 CONFIG_PACKAGE_honk=y
 CONFIG_PACKAGE_luci-app-honk=y
+#honk 要的是"能读到 BTF"，不一定是 /sys/kernel/btf/vmlinux：honk-core 与 luci 的
+#control.sh 都会回退到 /usr/lib/debug/boot/vmlinux（内核 ELF 或 detached BTF 均可）。
+#
+#为什么不能直接开 CONFIG_KERNEL_DEBUG_INFO_BTF：
+#jdcloud_re-cs-02（Device/EmmcImage）在 ipq60xx.mk 里写死 KERNEL_SIZE := 6144k，
+#rootfs 在 eMMC 上从 6 MiB 偏移开始，Build/check-size 会 rm 掉超过 6 MiB 的
+#uImage.itb。开了 BTF 后 .BTF 段属于 rodata、会被 objcopy -O binary 带进 Image，
+#实测 itb 从 ~6.2 MiB 涨到 7.4 MiB（7745180 > 6291456），镜像直接生成失败。
+#
+#所以内核只开完整 DWARF（供 pahole 抽 BTF 用），BTF 由本仓库的 honk-btf 包
+#在 kernel 编完后用 pahole --btf_encode_detached 单独产出并装到
+#/usr/lib/debug/boot/vmlinux，内核 Image 因此不受影响。
 CONFIG_KERNEL_DEBUG_INFO=y
-#关键：qualcommax 不在 config/Config-kernel.in 的 BTF 白名单里，KERNEL_DEBUG_INFO_REDUCED
-#的默认值就是 y（default y if !(TARGET_armsr || ... || TARGET_x86_64) || !BUILDBOT）。
-#而 KERNEL_DEBUG_INFO_BTF 依赖 KERNEL_DEBUG_INFO && !KERNEL_DEBUG_INFO_REDUCED，
-#REDUCED 一旦为 y，BTF 会在 make defconfig 里被静默丢弃，固件里就没有 /sys/kernel/btf/vmlinux。
+#qualcommax 不在 config/Config-kernel.in 的白名单里，KERNEL_DEBUG_INFO_REDUCED 默认就是 y
+#（default y if !(TARGET_armsr || ... || TARGET_x86_64) || !BUILDBOT）。REDUCED=y 会砍掉
+#结构体成员信息，pahole 就抽不出可用的 BTF，所以必须显式关掉。
 CONFIG_KERNEL_DEBUG_INFO_REDUCED=n
-CONFIG_KERNEL_DEBUG_INFO_BTF=y
+CONFIG_PACKAGE_honk-btf=y
 
 
 

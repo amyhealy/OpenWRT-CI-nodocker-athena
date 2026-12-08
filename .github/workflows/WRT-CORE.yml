@@ -195,14 +195,22 @@ jobs:
 
           make defconfig -j$(nproc) && make clean -j$(nproc)
 
-          # honk 是 CO-RE eBPF，运行时必须有 /sys/kernel/btf/vmlinux。qualcommax 不在
-          # config/Config-kernel.in 的 BTF 白名单里，KERNEL_DEBUG_INFO_REDUCED 默认 y，
-          # 会把 KERNEL_DEBUG_INFO_BTF 在 defconfig 阶段静默丢弃。这里立刻校验，
-          # 2 分钟暴露问题，不用等编完 2 小时才发现固件里 honk 报 BTF missing。
+          # honk 要 BTF，但 BTF 不能开进内核：jdcloud_re-cs-02 的内核槽位写死 6 MiB
+          # （ipq60xx.mk 的 KERNEL_SIZE := 6144k），.BTF 会进 rodata 把 uImage.itb 顶到
+          # 7.4 MiB，Build/check-size 直接删掉 itb 导致镜像生成失败。
+          # 所以这里校验：pahole 的输入（DWARF）在、honk-btf 包在、BTF 没被开进内核。
           if [[ "${WRT_CONFIG,,}" != *"test"* ]]; then
-            grep -E '^CONFIG_KERNEL_DEBUG_INFO' .config || true
-            if ! grep -qx 'CONFIG_KERNEL_DEBUG_INFO_BTF=y' .config; then
-              echo "::error::defconfig dropped CONFIG_KERNEL_DEBUG_INFO_BTF (KERNEL_DEBUG_INFO_REDUCED?)"
+            grep -E '^CONFIG_(KERNEL_DEBUG_INFO|PACKAGE_honk-btf|PACKAGE_honk=)' .config || true
+            if ! grep -qx 'CONFIG_PACKAGE_honk-btf=y' .config; then
+              echo "::error::CONFIG_PACKAGE_honk-btf was dropped by defconfig"
+              exit 1
+            fi
+            if grep -qx 'CONFIG_KERNEL_DEBUG_INFO_REDUCED=y' .config; then
+              echo "::error::CONFIG_KERNEL_DEBUG_INFO_REDUCED=y leaves no DWARF for pahole"
+              exit 1
+            fi
+            if grep -qx 'CONFIG_KERNEL_DEBUG_INFO_BTF=y' .config; then
+              echo "::error::CONFIG_KERNEL_DEBUG_INFO_BTF must stay off (.BTF blows the 6 MiB kernel slot)"
               exit 1
             fi
           fi

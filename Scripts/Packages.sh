@@ -194,6 +194,17 @@ else
 	echo "./package/honk already exists; skip cloning Honk"
 fi
 
+# honk-btf：本仓库自带的包，内核编完后用 pahole 从 $(LINUX_DIR)/vmlinux 抽 detached BTF。
+# 不能直接把 BTF 开进内核：jdcloud_re-cs-02 的内核槽位只有 6 MiB，.BTF 会进 rodata 撑破 Image。
+if [ -d "$GITHUB_WORKSPACE/packages/honk-btf" ]; then
+	rm -rf "./package/honk-btf"
+	mkdir -p ./package
+	cp -a "$GITHUB_WORKSPACE/packages/honk-btf" "./package/honk-btf"
+	echo "honk-btf package staged from repository"
+else
+	echo "!! packages/honk-btf missing; honk will report BTF missing"
+fi
+
 # DDNSTO 仓库包含 ddnsto 后端和 luci-app-ddnsto
 DDNSTO_DIR="./package/ddnsto"
 if [ ! -d "$DDNSTO_DIR" ]; then
