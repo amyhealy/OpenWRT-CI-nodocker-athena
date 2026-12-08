@@ -1,0 +1,11 @@
+#!/bin/sh /etc/rc.common
+# honk-core 是 CO-RE eBPF，启动检查要求 bpffs 挂在 /sys/fs/bpf。
+# OpenWrt / ImmortalWrt 默认不挂（上游树里搜不到 /sys/fs/bpf），
+# 缺了会报 bpffs_not_mounted，和 BTF 缺失一样挡住启动，所以这里开机补挂。
+START=19
+
+start() {
+	grep -q ' /sys/fs/bpf bpf ' /proc/mounts && return 0
+	[ -d /sys/fs/bpf ] || mkdir -p /sys/fs/bpf
+	mount -t bpf bpf /sys/fs/bpf 2>/dev/null || logger -t honk-bpffs "mount bpffs on /sys/fs/bpf failed"
+}

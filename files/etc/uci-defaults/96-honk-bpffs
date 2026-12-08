@@ -1,0 +1,6 @@
+#!/bin/sh
+# 首次启动启用 honk-bpffs（开机挂 /sys/fs/bpf），并立即挂一次，
+# 免得第一次用 honk 时还要手动 mount -t bpf bpf /sys/fs/bpf
+[ -x /etc/init.d/honk-bpffs ] && /etc/init.d/honk-bpffs enable
+[ -x /etc/init.d/honk-bpffs ] && /etc/init.d/honk-bpffs start
+exit 0

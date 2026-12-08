@@ -57,9 +57,11 @@ fi
 
 # vnstat-wifi 覆盖层：带入自定义文件（无线接口自动纳入 vnStat）
 cp -a "$GITHUB_WORKSPACE/files/." ./
-# 从 Windows 提交时 git 不记录可执行位，这里强制补回，否则 hotplug / uci-defaults 不会执行
+# 从 Windows 提交时 git 不记录可执行位，这里强制补回，否则 hotplug / uci-defaults / init 不会执行
 chmod 755 ./etc/hotplug.d/net/50-vnstat-wifi \
-	./etc/uci-defaults/98-vnstat-tune 2>/dev/null || true
+	./etc/uci-defaults/98-vnstat-tune \
+	./etc/uci-defaults/96-honk-bpffs \
+	./etc/init.d/honk-bpffs 2>/dev/null || true
 
 # vnstat-wifi NSS 统计补丁：加速字节回填到无线 netdev 计数器
 NSS_STATS_PATCH="$GITHUB_WORKSPACE/patches/nss-wifi-vap-stats.patch"

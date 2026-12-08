@@ -195,6 +195,18 @@ jobs:
 
           make defconfig -j$(nproc) && make clean -j$(nproc)
 
+          # honk 是 CO-RE eBPF，运行时必须有 /sys/kernel/btf/vmlinux。qualcommax 不在
+          # config/Config-kernel.in 的 BTF 白名单里，KERNEL_DEBUG_INFO_REDUCED 默认 y，
+          # 会把 KERNEL_DEBUG_INFO_BTF 在 defconfig 阶段静默丢弃。这里立刻校验，
+          # 2 分钟暴露问题，不用等编完 2 小时才发现固件里 honk 报 BTF missing。
+          if [[ "${WRT_CONFIG,,}" != *"test"* ]]; then
+            grep -E '^CONFIG_KERNEL_DEBUG_INFO' .config || true
+            if ! grep -qx 'CONFIG_KERNEL_DEBUG_INFO_BTF=y' .config; then
+              echo "::error::defconfig dropped CONFIG_KERNEL_DEBUG_INFO_BTF (KERNEL_DEBUG_INFO_REDUCED?)"
+              exit 1
+            fi
+          fi
+
       - name: Prepare Rust Toolchain
         if: ${{ !inputs.WRT_TEST }}
         run: |
