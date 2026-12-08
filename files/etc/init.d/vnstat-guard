@@ -1,0 +1,62 @@
+#!/bin/sh /etc/rc.common
+# vnStat 重启误判防护
+#
+# 现象：每次重启路由器 / 接口重建后，vnstat 里某些接口的上行、下行各自
+#       凭空多出大约 4 GiB（4.00 GiB 正好等于 2^32 字节）。
+#
+# 成因：netdev 的 rx_bytes / tx_bytes 在接口重建后从 0 重新累计，而 vnstat
+#       数据库里保存着上次采样的累计值。当上次值已经超过 4 GiB 时，vnstat
+#       把「当前值比上次小」误判成 32 位计数器回绕，于是补上 2^32 字节的差值。
+#       只有"重启后计数器归零 + 历史累计已过 4 GiB"的接口会中招，所以表现
+#       为"有些端口的流量被算进了一次 4G"。
+#       上游记录：vergoh/vnstat#40、openwrt/packages#29315（至今 open）。
+#       把 DatabaseDir 改到持久目录（/etc/vnstat）会让"上次值"跨重启存活，
+#       正是触发条件之一。
+#
+# 本脚本在 vnstat 服务（START=60）之前执行，做两件事：
+#   1. 给 vnstatd 启动命令补 --sync：
+#      启动时忽略 daemon 未运行期间的计数器差值，直接把基准对齐到当前值，
+#      不会再补 2^32。这也是 openwrt/packages#29315 里验证过的修法。
+#   2. 给 /etc/vnstat.conf 设一个速度上限 MaxBandwidth：
+#      vnstat 会丢弃「单次采样速率超过该上限」的差值。4 GiB 级假尖峰对应的
+#      是上百 Gbit/s，任何真实链路都达不到，所以这层兜底不会误杀正常流量。
+
+START=59
+STOP=51
+
+start() {
+	local conf=/etc/vnstat.conf
+	local init=/etc/init.d/vnstat
+
+	# 1) vnstatd --sync
+	if [ -f "$init" ]; then
+		if grep -q 'procd_set_param command .*vnstatd.*--sync' "$init"; then
+			:
+		elif sed -i '/procd_set_param command .*vnstatd/s/$/ --sync/' "$init" 2>/dev/null &&
+			grep -q 'procd_set_param command .*vnstatd.*--sync' "$init"; then
+			logger -t vnstat-guard "vnstatd --sync enabled"
+		else
+			logger -t vnstat-guard "WARN: $init not patched, --sync missing"
+		fi
+	fi
+
+	# 2) MaxBandwidth 兜底
+	if [ -f "$conf" ]; then
+		if grep -qx 'MaxBandwidth 10000' "$conf"; then
+			:
+		elif grep -q '^MaxBandwidth' "$conf"; then
+			sed -i 's|^MaxBandwidth .*|MaxBandwidth 10000|' "$conf"
+			logger -t vnstat-guard "MaxBandwidth set to 10000"
+		elif grep -q '^;MaxBandwidth' "$conf"; then
+			sed -i 's|^;MaxBandwidth .*|MaxBandwidth 10000|' "$conf"
+			logger -t vnstat-guard "MaxBandwidth set to 10000"
+		else
+			echo 'MaxBandwidth 10000' >> "$conf"
+			logger -t vnstat-guard "MaxBandwidth appended"
+		fi
+	fi
+}
+
+stop() {
+	:
+}

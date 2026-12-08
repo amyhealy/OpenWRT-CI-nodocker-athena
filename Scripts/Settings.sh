@@ -74,7 +74,8 @@ cp -a "$GITHUB_WORKSPACE/files/." ./
 chmod 755 ./etc/hotplug.d/net/50-vnstat-wifi \
 	./etc/uci-defaults/98-vnstat-tune \
 	./etc/uci-defaults/96-honk-bpffs \
-	./etc/init.d/honk-bpffs 2>/dev/null || true
+	./etc/init.d/honk-bpffs \
+	./etc/init.d/vnstat-guard 2>/dev/null || true
 
 # vnstat-wifi NSS 统计补丁：加速字节回填到无线 netdev 计数器
 NSS_STATS_PATCH="$GITHUB_WORKSPACE/patches/nss-wifi-vap-stats.patch"
