@@ -80,12 +80,16 @@ else
 fi
 
 # 6.18.60 -> 6.18.66 期间被 stable 收编的 backport 补丁要剔除
-# 这些补丁的内容已经进了 stable 源码，再打一次会因为上下文里那几行已存在而 hunk FAILED。
-# 439: MX25L12805D 的 .size/.no_sfdp_flags 恢复，6.18.66 的 macronix.c 已包含。
+# 这些补丁的内容已经进了 stable 源码，再打一次会因为那几行已存在而 hunk FAILED。
+# 上游 owrt 分支里带 Cc: stable 的补丁一共三个（437/439/441），只有这两个进了 stable：
+#   439: MX25L12805D 的 .size/.no_sfdp_flags 恢复 —— 6.18.66 的 macronix.c 已包含
+#   441: qpic-snand 把 ECC context 发布到 snandc->qspi —— 6.18.66 里 init/cleanup 两处都已包含
+# 437（FM25G01B/02B 的 dummy cycles）6.18.66 还没收，必须保留。
 BACKPORT_DIR="./target/linux/generic/backport-6.18"
 if [ -d "$BACKPORT_DIR" ]; then
 	for p in \
-		439-v7.4-mtd-spi-nor-macronix-Restore-fallback-parameters-for.patch; do
+		439-v7.4-mtd-spi-nor-macronix-Restore-fallback-parameters-for.patch \
+		441-v7.4-spi-spi-qpic-snand-publish-the-ECC-context-to-snandc.patch; do
 		if [ -f "$BACKPORT_DIR/$p" ]; then
 			rm -f "$BACKPORT_DIR/$p"
 			echo "kernel: dropped already-upstreamed backport $p"
