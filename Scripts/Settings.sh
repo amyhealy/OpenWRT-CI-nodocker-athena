@@ -55,6 +55,30 @@ fi
 # 保留仓库上游的 NSS 12.5 固件线（不再强制回退 11.4）
 # NSS 统计补丁与固件线无关，11.4 / 12.5 均适用。
 
+# 内核小版本锁定
+# 上游 owrt 分支的 target/linux/qualcommax/Makefile 已经是 KERNEL_PATCHVER:=6.18，
+# 具体小版本由 target/linux/generic/kernel-6.18 里的 LINUX_VERSION 决定（上游是 .60）。
+# 这里升到 6.18.66：版本号和 tarball 的 sha256 必须成对改，否则下载校验会对不上。
+# hash 取自 kernel.org 的 sha256sums，改版本时请一并更新。
+KVER_FILE="./target/linux/generic/kernel-6.18"
+KVER_TARGET="6.18.66"
+KVER_HASH="ec20b4abccab56c0656ae93aa869d650b3436edb6a88cf557b66fb44911811a9"
+if [ -f "$KVER_FILE" ]; then
+	sed -i '/^LINUX_VERSION-6\.18[[:space:]]*=/d; /^LINUX_KERNEL_HASH-6\.18\./d' "$KVER_FILE"
+	printf 'LINUX_VERSION-6.18 = .66\n' >> "$KVER_FILE"
+	printf 'LINUX_KERNEL_HASH-6.18.66 = %s\n' "$KVER_HASH" >> "$KVER_FILE"
+	if grep -qx "LINUX_VERSION-6.18 = .66" "$KVER_FILE" &&
+		grep -q "^LINUX_KERNEL_HASH-${KVER_TARGET} = ${KVER_HASH}" "$KVER_FILE"; then
+		echo "kernel: pinned to ${KVER_TARGET}"
+	else
+		echo "!! kernel: failed to pin ${KVER_TARGET}"
+		exit 1
+	fi
+else
+	echo "!! kernel: ${KVER_FILE} missing, cannot pin ${KVER_TARGET}"
+	exit 1
+fi
+
 # honk-btf 需要 pahole 从内核 DWARF 里抽 BTF。CONFIG_DWARVES 是隐藏符号
 # （只有 CONFIG_KERNEL_DEBUG_INFO_BTF 会 select 它），而本设备内核槽位只有 6 MiB，
 # 不能为了拿 pahole 就把 BTF 开进内核 Image。所以直接让 tools 阶段无条件编 dwarves
