@@ -80,21 +80,45 @@ else
 fi
 
 # 6.18.60 -> 6.18.66 期间被 stable 收编的 backport 补丁要剔除
-# 这些补丁的内容已经进了 stable 源码，再打一次会因为那几行已存在而 hunk FAILED。
-# 上游 owrt 分支里带 Cc: stable 的补丁一共三个（437/439/441），只有这两个进了 stable：
-#   439: MX25L12805D 的 .size/.no_sfdp_flags 恢复 —— 6.18.66 的 macronix.c 已包含
-#   441: qpic-snand 把 ECC context 发布到 snandc->qspi —— 6.18.66 里 init/cleanup 两处都已包含
-# 437（FM25G01B/02B 的 dummy cycles）6.18.66 还没收，必须保留。
+# 这些补丁的内容已经进了 stable 源码，再打一次会报 "Reversed (or previously applied)
+# patch detected"，导致 target/linux 编译失败。
+#
+# 清单来源：把 backport-6.18 全部 243 个补丁按顺序对 6.18.66 的原始源码逐个 dry-run，
+# 只有下面 9 个打不进去，其余全部干净应用（部分带 fuzz 的仍能打上，见 856-02/03）。
+# 每个补丁对应的 stable 收编位置：
+#   439  MX25L12805D 的 .size/.no_sfdp_flags        -> macronix.c 已包含
+#   441  qpic-snand 把 ECC ctx 发布到 snandc->qspi  -> init/cleanup 两处都已包含
+#   500  ksmbd accept 改为阻塞式、去掉 sock_release_lock -> transport_tcp.c 已是该形态
+#   503-01 ksmbd 对已连接 socket 开 keepalive        -> sock_set_keepalive() 已在
+#   504  ksmbd listener 任务生命周期                  -> ksmbd_tcp_stop_listener()/kthread_stop_put() 已在
+#   706-04 flowtable 用 VLAN id 而不是整个 TCI      -> nf_flow_table_ip.c 已是该形态
+#   734  mtk_wed v2 WDMA RESV_BUFF 增大              -> mtk_wed.c/_regs.h 已包含
+#   755  sfp HORACO 铜缆模块 quirk                   -> sfp.c 已包含
+#   856-01 xhci root port recovery 预防              -> xhci.c/.h/xhci-ring.c 已包含
+# 必须保留的相邻补丁：437（FM25G 的 dummy cycles）、503-02（sk_net_refcnt_upgrade，
+# 6.18.66 里 sock.h 已有该 helper 但 transport_tcp.c 还没调用）、856-02/856-03。
 BACKPORT_DIR="./target/linux/generic/backport-6.18"
 if [ -d "$BACKPORT_DIR" ]; then
+	dropped=0
 	for p in \
 		439-v7.4-mtd-spi-nor-macronix-Restore-fallback-parameters-for.patch \
-		441-v7.4-spi-spi-qpic-snand-publish-the-ECC-context-to-snandc.patch; do
+		441-v7.4-spi-spi-qpic-snand-publish-the-ECC-context-to-snandc.patch \
+		500-v6.19-ksmbd-server-avoid-busy-polling-in-accept-loop.patch \
+		503-01-v7.3-ksmbd-enable-tcp-keepalive-for-accepted-connections.patch \
+		504-v7.3-ksmbd-fix-listener-task-lifetime-on-netdev-events.patch \
+		706-04-v7.3-netfilter-flowtable-use-the-vlan-id-not-the-full-tci.patch \
+		734-v7.3-net-ethernet-mtk_wed-increase-WED-v2-WDMA-RESV_BUFF-.patch \
+		755-v7.3-net-sfp-add-quirk-for-HORACO-copper-SFP-module.patch \
+		856-01-v7.3-xhci-include-all-root-port-children-in-recovery-prevention-on-link-error.patch; do
 		if [ -f "$BACKPORT_DIR/$p" ]; then
 			rm -f "$BACKPORT_DIR/$p"
+			dropped=$((dropped + 1))
 			echo "kernel: dropped already-upstreamed backport $p"
+		else
+			echo "kernel: backport already absent upstream: $p"
 		fi
 	done
+	echo "kernel: ${dropped} already-upstreamed backports dropped for 6.18.66"
 fi
 
 # honk-btf 需要 pahole 从内核 DWARF 里抽 BTF。CONFIG_DWARVES 是隐藏符号
