@@ -79,6 +79,20 @@ else
 	exit 1
 fi
 
+# 6.18.60 -> 6.18.66 期间被 stable 收编的 backport 补丁要剔除
+# 这些补丁的内容已经进了 stable 源码，再打一次会因为上下文里那几行已存在而 hunk FAILED。
+# 439: MX25L12805D 的 .size/.no_sfdp_flags 恢复，6.18.66 的 macronix.c 已包含。
+BACKPORT_DIR="./target/linux/generic/backport-6.18"
+if [ -d "$BACKPORT_DIR" ]; then
+	for p in \
+		439-v7.4-mtd-spi-nor-macronix-Restore-fallback-parameters-for.patch; do
+		if [ -f "$BACKPORT_DIR/$p" ]; then
+			rm -f "$BACKPORT_DIR/$p"
+			echo "kernel: dropped already-upstreamed backport $p"
+		fi
+	done
+fi
+
 # honk-btf 需要 pahole 从内核 DWARF 里抽 BTF。CONFIG_DWARVES 是隐藏符号
 # （只有 CONFIG_KERNEL_DEBUG_INFO_BTF 会 select 它），而本设备内核槽位只有 6 MiB，
 # 不能为了拿 pahole 就把 BTF 开进内核 Image。所以直接让 tools 阶段无条件编 dwarves
