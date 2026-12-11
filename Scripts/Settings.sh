@@ -100,63 +100,6 @@ fi
 # 保留仓库上游的 NSS 12.5 固件线（不再强制回退 11.4）
 # NSS 统计补丁与固件线无关，11.4 / 12.5 均适用。
 
-# 内核小版本锁定
-# 上游 owrt 分支的 target/linux/qualcommax/Makefile 已经是 KERNEL_PATCHVER:=6.18，
-# 小版本由 target/linux/generic/kernel-6.18 的 LINUX_VERSION 决定（上游默认 .60）。
-# 这里钉到 6.18.58：版本号和 tarball 的 sha256 必须成对改，否则下载校验失败。
-# hash 取自 kernel.org 的 sha256sums。
-KVER_FILE="./target/linux/generic/kernel-6.18"
-KVER_TARGET="6.18.58"
-KVER_HASH="069b19f9032c4dac8149ae4b6520c35debca0f42a9f6d52ee55ba6ca9b818013"
-if [ -f "$KVER_FILE" ]; then
-	sed -i '/^LINUX_VERSION-6\.18[[:space:]]*=/d; /^LINUX_KERNEL_HASH-6\.18\./d' "$KVER_FILE"
-	printf 'LINUX_VERSION-6.18 = .58\n' >> "$KVER_FILE"
-	printf 'LINUX_KERNEL_HASH-6.18.58 = %s\n' "$KVER_HASH" >> "$KVER_FILE"
-	if grep -qx "LINUX_VERSION-6.18 = .58" "$KVER_FILE" &&
-		grep -q "^LINUX_KERNEL_HASH-${KVER_TARGET} = ${KVER_HASH}" "$KVER_FILE"; then
-		echo "kernel: pinned to ${KVER_TARGET}"
-	else
-		echo "!! kernel: failed to pin ${KVER_TARGET}"
-		exit 1
-	fi
-else
-	echo "!! kernel: ${KVER_FILE} missing, cannot pin ${KVER_TARGET}"
-	exit 1
-fi
-
-# 6.18.58 比上游 owrt 的基线（6.18.60）旧两个小版本，两处补丁的上下文行对不上。
-# 把全部 728 个内核补丁（backport/pending/hack/platform，按 quilt.mk 的真实顺序：
-# backport -> pending -> hack -> platform）对 6.18.58 原始源码回放，只有这两个失败，
-# 其余全部干净应用。这是唯一需要的两处适配：
-#
-#   1) pending-6.18/675-02 netfilter bridge PPPoE/VLAN：
-#      .58 里 nf_ct_bridge_pre() 用的是 ntohs(ipv6_hdr(skb)->payload_len)，
-#      而补丁写的上下文是 .59 才引入的 skb_ipv6_payload_len()。
-#      只改上下文行，补丁新增的代码不依赖该 helper。
-#   2) qualcommax/patches-6.18/0305 IPQ5018 pwm groups：
-#      .58 的 pwm3_groups 还只有 "gpio45"（gpio13 是 .59 才被上游加进去的），
-#      所以上下文和新增行都按 .58 的形态裁掉 gpio13。
-# 两条都用 grep 校验，改不动就尽早失败，不要浪费两小时编译。
-P675="./target/linux/generic/pending-6.18/675-02-netfilter-bridge-Add-conntrack-double-vlan-and-pppoe.patch"
-if [ -f "$P675" ]; then
-	sed -i 's|^ \t\tlen = sizeof(struct ipv6hdr) + skb_ipv6_payload_len(skb);| \t\tlen = sizeof(struct ipv6hdr) + ntohs(ipv6_hdr(skb)->payload_len);|' "$P675"
-	if grep -q 'skb_ipv6_payload_len' "$P675"; then
-		echo "!! kernel: 675-02 context not rebased for 6.18.58"
-		exit 1
-	fi
-	echo "kernel: rebased 675-02 context for 6.18.58"
-fi
-
-P0305="./target/linux/qualcommax/patches-6.18/0305-pinctrl-qcom-IPQ5018-update-pwm-groups.patch"
-if [ -f "$P0305" ]; then
-	sed -i 's|^-\t"gpio45", "gpio13",$|-\t"gpio45",|; s|^+\t"gpio45", "gpio13", "gpio30",$|+\t"gpio45", "gpio30",|' "$P0305"
-	if grep -q 'gpio13' "$P0305"; then
-		echo "!! kernel: 0305 pwm3 hunk not rebased for 6.18.58"
-		exit 1
-	fi
-	echo "kernel: rebased 0305 pwm3 hunk for 6.18.58"
-fi
-
 # honk-btf 需要 pahole 从内核 DWARF 里抽 BTF。CONFIG_DWARVES 是隐藏符号
 # （只有 CONFIG_KERNEL_DEBUG_INFO_BTF 会 select 它），而本设备内核槽位只有 6 MiB，
 # 不能为了拿 pahole 就把 BTF 开进内核 Image。所以直接让 tools 阶段无条件编 dwarves
