@@ -8,8 +8,14 @@ find ./feeds/luci/collections/ -type f -name "Makefile" -exec sed -i "/attendeds
 find ./feeds/luci/collections/ -type f -name "Makefile" -exec sed -i "s/luci-theme-bootstrap/luci-theme-$WRT_THEME/g" {} +
 #修改immortalwrt.lan关联IP
 find ./feeds/luci/modules/luci-mod-system/ -type f -name "flash.js" -exec sed -i "s/192\.168\.[0-9]*\.[0-9]*/$WRT_IP/g" {} +
-#添加编译日期标识
-find ./feeds/luci/modules/luci-mod-status/ -type f -name "10_system.js" -exec sed -i "s/(\(luciversion || ''\))/(\1) + (' \/ $WRT_MARK-$WRT_DATE')/g" {} +
+#状态页固件版本只保留上游两段，不再拼接 "仓库名-编译日期"
+#上游 10_system.js 原行：
+#  ... + (luciversion || ''),
+#原来这里会 sed 成 (luciversion || '') + (' / $WRT_MARK-$WRT_DATE')，
+#于是版本显示成 "ImmortalWRT SNAPSHOT r0-xxxxxx / LuCI Master xxxx / amyhealy-26.12.10-18.53.45"。
+#现在不改这一行，版本就是 "ImmortalWRT SNAPSHOT r0-xxxxxx / LuCI Master xxxx"。
+#如需恢复日期标识，把下面这一行的 # 去掉即可。
+#find ./feeds/luci/modules/luci-mod-status/ -type f -name "10_system.js" -exec sed -i "s/(\(luciversion || ''\))/(\1) + (' \/ $WRT_MARK-$WRT_DATE')/g" {} +
 
 #修改默认WIFI账号密码
 WIFI_UC="./package/network/config/wifi-scripts/files/lib/wifi/mac80211.uc"
