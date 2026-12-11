@@ -171,10 +171,13 @@ if grep -qx 'CONFIG_PACKAGE_honk-btf=y' ./.config; then
 fi
 
 # vnstat-wifi 覆盖层：带入自定义文件（无线接口自动纳入 vnStat）
+# 只保留 WiFi 采集相关的两个东西：hotplug 脚本 + NSS 字节回填补丁。
+# 之前那套 /etc/vnstat 落盘 + vnstatd --sync + MaxBandwidth 的"4G 修补"已全部撤掉，
+# vnStat 回到上游默认：DatabaseDir 在 /var（tmpfs），重启清零，不会因为旧基准
+# 跨重启存活而把计数器归零误判成 2^32 回绕、凭空补出 4 GiB。
 cp -a "$GITHUB_WORKSPACE/files/." ./
 # 从 Windows 提交时 git 不记录可执行位，这里强制补回，否则 hotplug / uci-defaults / init 不会执行
 chmod 755 ./etc/hotplug.d/net/50-vnstat-wifi \
-	./etc/uci-defaults/98-vnstat-tune \
 	./etc/uci-defaults/96-honk-bpffs \
 	./etc/init.d/honk-bpffs 2>/dev/null || true
 
