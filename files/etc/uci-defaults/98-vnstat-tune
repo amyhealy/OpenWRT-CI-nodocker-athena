@@ -22,10 +22,4 @@ grep -q '^DatabaseDir' "$CONF" || echo 'DatabaseDir "/etc/vnstat"' >> "$CONF"
 # 5 分钟粒度保留天数（默认 4 天），需要长曲线可调大
 # sed -i 's|^;5MinuteGraphAge .*|5MinuteGraphAge 7|' "$CONF"
 
-# 重启后「凭空多出约 4 GiB」的防护服务（START=59，早于 vnstat 的 60）。
-# 只 enable 一次，之后每次开机由它自己把 --sync / MaxBandwidth 补齐。
-if [ -x /etc/init.d/vnstat-guard ]; then
-	/etc/init.d/vnstat-guard enable
-fi
-
 exit 0
