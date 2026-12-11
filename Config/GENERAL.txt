@@ -28,6 +28,17 @@ CONFIG_PACKAGE_vnstat2=y
 #应用过滤 OpenAppFilter 已移除（luci-app-oaf / kmod-oaf / appfilter 三个包不再编译）
 CONFIG_PACKAGE_luci-app-argon-config=y
 CONFIG_PACKAGE_luci-theme-argon=y
+#MaoFan 主题 + 家庭网络仪表盘（huladabang/luci-theme-maofan v1.2.0）
+#源码由 Scripts/Packages.sh 在 tag v1.2.0 上克隆后落到 package/maofan，
+#四个包必须一起装：app 依赖 maofan-data，maofan-data 的 stun.uc 在缺少
+#ucode-mod-socket 时回退到 maofan-stun 这个 C 二进制。
+#主题默认激活不在包内做（上游刻意只注册不切换），由
+#files/etc/uci-defaults/97-luci-theme-maofan 写 luci.main.mediaurlbase 完成；
+#argon 继续保留，卸掉 maofan 时主题包的 postrm 会回退到 argon/bootstrap。
+CONFIG_PACKAGE_luci-theme-maofan=y
+CONFIG_PACKAGE_luci-app-maofan=y
+CONFIG_PACKAGE_maofan-data=y
+CONFIG_PACKAGE_maofan-stun=y
 CONFIG_PACKAGE_luci-app-athena-led=y
 CONFIG_PACKAGE_luci-app-wolultra=n
 CONFIG_PACKAGE_luci-app-ddnsto=y

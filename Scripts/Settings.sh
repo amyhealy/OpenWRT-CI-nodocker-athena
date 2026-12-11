@@ -174,6 +174,7 @@ fi
 cp -a "$GITHUB_WORKSPACE/files/." ./
 # 从 Windows 提交时 git 不记录可执行位，这里强制补回，否则 hotplug / uci-defaults / init 不会执行
 chmod 755 ./etc/hotplug.d/net/50-vnstat-wifi \
+	./etc/uci-defaults/97-luci-theme-maofan \
 	./etc/uci-defaults/98-vnstat-tune \
 	./etc/uci-defaults/96-honk-bpffs \
 	./etc/init.d/honk-bpffs \

@@ -213,6 +213,16 @@ jobs:
               echo "::error::CONFIG_KERNEL_DEBUG_INFO_BTF must stay off (.BTF blows the 6 MiB kernel slot)"
               exit 1
             fi
+
+            # MaoFan 四个包必须全部落进 final .config：任何一个被 defconfig 丢掉，
+            # 都说明依赖没满足（或 package/maofan 没拷进来），这时早失败比编两小时再发现好。
+            grep -E '^CONFIG_PACKAGE_(luci-theme-maofan|luci-app-maofan|maofan-data|maofan-stun)=' .config || true
+            for P in luci-theme-maofan luci-app-maofan maofan-data maofan-stun; do
+              if ! grep -qx "CONFIG_PACKAGE_$P=y" .config; then
+                echo "::error::CONFIG_PACKAGE_$P was dropped by defconfig"
+                exit 1
+              fi
+            done
           fi
 
       - name: Prepare Rust Toolchain
