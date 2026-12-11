@@ -17,6 +17,27 @@ find ./feeds/luci/modules/luci-mod-system/ -type f -name "flash.js" -exec sed -i
 #如需恢复日期标识，把下面这一行的 # 去掉即可。
 #find ./feeds/luci/modules/luci-mod-status/ -type f -name "10_system.js" -exec sed -i "s/(\(luciversion || ''\))/(\1) + (' \/ $WRT_MARK-$WRT_DATE')/g" {} +
 
+#汉化「自动生成的 IPv6 地址」区块：中文包还没跟上的三条 msgid
+#状态页概览（luci-mod-status/40_dhcp.js）：
+#  Self-generated IPv6 Addresses / No self-generated addresses found
+#网络 → DHCP/DNS（luci-mod-network/dhcp.js）：
+#  Self-generated IPv6 Addresses / There are no self-generated addresses
+#表头 Interface / Hostname / IPv6 addresses / DUID / Remaining time 在 zh_Hans 里已有译文，
+#这里只补这三条。做法是直接替换 js 里的 msgid：_() 查不到译文时原样返回，于是显示中文。
+#上游若改名，下面每处都带存在性判断，不会让构建失败。
+for SG_JS in \
+	"./feeds/luci/modules/luci-mod-status/htdocs/luci-static/resources/view/status/include/40_dhcp.js" \
+	"./feeds/luci/modules/luci-mod-network/htdocs/luci-static/resources/view/network/dhcp.js"; do
+	[ -f "$SG_JS" ] || continue
+	sed -i \
+		-e "s/_('Self-generated IPv6 Addresses')/_('自动生成的 IPv6 地址')/g" \
+		-e "s/_('No self-generated addresses found')/_('未找到自动生成的地址')/g" \
+		-e "s/_('There are no self-generated addresses')/_('暂无自动生成的地址')/g" \
+		"$SG_JS"
+	SG_LEFT=$(grep -c "_('Self-generated IPv6 Addresses'\|_('No self-generated addresses found'\|_('There are no self-generated addresses'" "$SG_JS" || true)
+	echo "luci: self-generated IPv6 strings localized in $SG_JS (remaining English: ${SG_LEFT:-0})"
+done
+
 #修改默认WIFI账号密码
 WIFI_UC="./package/network/config/wifi-scripts/files/lib/wifi/mac80211.uc"
 ROUTER_TOOL="./package/emortal/luci-app-router-tool/root/etc/config/router-tool"
