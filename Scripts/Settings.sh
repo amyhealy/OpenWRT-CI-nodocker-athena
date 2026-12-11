@@ -100,6 +100,15 @@ fi
 # 保留仓库上游的 NSS 12.5 固件线（不再强制回退 11.4）
 # NSS 统计补丁与固件线无关，11.4 / 12.5 均适用。
 
+# 内核版本跟随上游，不再锁定小版本
+# target/linux/qualcommax/Makefile 的 KERNEL_PATCHVER 是 6.18，小版本由
+# target/linux/generic/kernel-6.18 里的 LINUX_VERSION-6.18 / LINUX_KERNEL_HASH-6.18.x
+# 决定。以前这里把两者成对改成 .58，连带要手工 rebase 675-02 / 0305 两个补丁的上下文。
+# 现在整段去掉：直接吃 owrt 分支当前的小版本与配套 hash，补丁按上游原样打，
+# 上游升到哪个 .x 就是哪个 .x（写这段时是 6.18.60），也由上游负责把已被
+# stable 收编的 backport 一起退役，不会再出现"本地补丁与 stable 内容重复导致
+# hunk 失败"。
+
 # honk-btf 需要 pahole 从内核 DWARF 里抽 BTF。CONFIG_DWARVES 是隐藏符号
 # （只有 CONFIG_KERNEL_DEBUG_INFO_BTF 会 select 它），而本设备内核槽位只有 6 MiB，
 # 不能为了拿 pahole 就把 BTF 开进内核 Image。所以直接让 tools 阶段无条件编 dwarves
