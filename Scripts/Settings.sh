@@ -38,6 +38,24 @@ for SG_JS in \
 	echo "luci: self-generated IPv6 strings localized in $SG_JS (remaining English: ${SG_LEFT:-0})"
 done
 
+#去掉概览页每个区块标题右边的「隐藏/显示」标签按钮
+#上游 status/index.js 在 cbi-title 里渲染 span[data-indicator=poll-status]，点一下折叠该区块，
+#并把状态写进浏览器 localStorage。这里删掉这个 span、h3 还原成普通块级，
+#同时强制 hide=false —— 否则以前点过「隐藏」的区块因为没有按钮可点，会永久显示不出来。
+OV_JS="./feeds/luci/modules/luci-mod-status/htdocs/luci-static/resources/view/status/index.js"
+if [ -f "$OV_JS" ]; then
+	sed -i \
+		-e "s/includes\[i\]\.hide = localStorage\.getItem(includes\[i\]\.id) == 'hide';/includes[i].hide = false;/" \
+		-e "/E('span', {/,/Show' : 'Hide') \])/d" \
+		-e "s/E('h3', { 'style': 'display: flex; justify-content: space-between' }, \[/E('h3', {}, [/" \
+		"$OV_JS"
+	if grep -q "data-indicator': 'poll-status'" "$OV_JS"; then
+		echo "luci: WARN overview hide button still present, upstream index.js changed"
+	else
+		echo "luci: overview section hide buttons removed"
+	fi
+fi
+
 #修改默认WIFI账号密码
 WIFI_UC="./package/network/config/wifi-scripts/files/lib/wifi/mac80211.uc"
 ROUTER_TOOL="./package/emortal/luci-app-router-tool/root/etc/config/router-tool"
