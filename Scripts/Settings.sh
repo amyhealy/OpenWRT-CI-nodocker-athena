@@ -206,10 +206,24 @@ else
 	echo "!! kernel: nf-flowtable-acct patch or pending-6.18 dir missing; per-IP rates may stay 0"
 fi
 
-# nlbwmon：明细表点开为空，以及「其他」行的修法
+# nlbwmon：只统计 DHCP 静态租约里的终端
 # ---------------------------------------------------------------------------
-# 现象一：主机表里点任意一行的 MAC，弹窗里是「无数据」，可该行自己明明有连接数和
-# 流量。明细表的取数逻辑是拿锚点回查原始记录：
+# 现象一：主机表里什么都有——访客随手连上来的设备、休眠后 ARP 过期的终端、
+# 路由器自身和上游侧的地址，末尾还有一条归不了类的「其他」。真正要看的其实
+# 是自己在「网络 → DHCP/DNS → 静态地址分配」里登记过的那几台。
+#
+# nlbwmon 本体没有白名单：它的归属键是 MAC，只要 conntrack 里有流量就记账，
+# 连 dhcp 配置都不读。能改的只有前端取数这一层——display.js 的 query() 是主机
+# 表、协议表、IPv6 表、明细弹窗共用的唯一取数入口，在它循环开头按白名单筛一遍，
+# 四处显示和合计就自动是同一个口径。
+#
+# 白名单取 /etc/config/dhcp 里的 config host：记录的 IP 命中租约的 ip，或者
+# MAC 命中租约的 mac 才留下。带上 MAC 是为了让同一台设备走 IPv6 的流量也算在
+# 它头上，不至于只绑了 IPv4 地址就把 IPv6 整段丢掉。一条静态租约都没配时不过滤
+# （照旧列出全部终端），并在页面上提示一次，免得以为统计坏了。
+#
+# 现象二：主机表里点任意一行的 MAC，弹窗里是「无数据」，可该行自己明明有连接
+# 数和流量。明细表的取数逻辑是拿锚点回查原始记录：
 #
 #     const key = node.getAttribute('href').substr(1);
 #     ... (r[c.mac] === key || r[c.ip] === key) ...
@@ -218,7 +232,7 @@ fi
 # （nlbwmon 存小写）。拿大写当锚点，r[c.mac] === key 永远不成立，明细自然是空的。
 # 所以锚点单独取 ref：有 MAC 用 rec.mac 原值，没有就用 rec.ip。
 #
-# 现象二：主机表的"IP"列时不时显示成「其他」，点开也只有一堆混在一起的流量。
+# 现象三：主机表的"IP"列时不时显示成「其他」，点开也只有一堆混在一起的流量。
 # nlbwmon 按 MAC 归属终端，ARP / 邻居表查不到就写 00:00:00:00:00:00——设备休眠、
 # ARP 过期、NUD 掉到 STALE、路由器自身或上游侧地址都会命中。这类行没有归属，
 # 直接整行不显示（表格、两张饼图和合计都吃同一份 hostData，一次全都去掉）。
@@ -233,14 +247,120 @@ p = sys.argv[1]
 src = open(p, encoding='utf-8').read()
 
 pairs = [
-# 1) 没有 MAC 的记录整行不显示（就是旧版里的「其他」）
+# 0) 读静态租约需要 uci 模块
+("""'require dom';
+""",
+ """'require dom';
+'require uci';
+"""),
+# 1) 模块级状态 + 白名单判定
+("""let hostNames = {};
+const hostInfo = {};
+""",
+ """let hostNames = {};
+/* DHCP 静态租约白名单：{ ip: {...}, mac: {...}, count: n }。
+ * null 表示一条都没配（或 uci 读不出来），这时不过滤，保持原样列出全部终端。 */
+let staticLeases = null;
+let leaseHintShown = false;
+
+function isStaticLeaseRecord(columns, record) {
+\tif (!staticLeases)
+\t\treturn true;
+
+\tconst ip = record[columns.ip] ? String(record[columns.ip]).toLowerCase() : '';
+\tconst mac = record[columns.mac] ? String(record[columns.mac]).toLowerCase() : '';
+
+\treturn !!(staticLeases.ip[ip] || staticLeases.mac[mac]);
+}
+
+const hostInfo = {};
+"""),
+# 2) load()：先把租约读进来，再取统计数据
+("""\tload() {
+\t\treturn Promise.all([
+\t\t\tthis.loadHosts(),
+\t\t\tthis.loadPeriods(),
+\t\t\tthis.loadData(),
+\t\t\tthis.loadOUI()
+\t\t]);
+\t},
+""",
+ """\tload() {
+\t\t/* 先把静态租约读进来，后面所有统计口径都以它为准 */
+\t\treturn this.loadStaticLeases().then(L.bind(function() {
+\t\t\treturn Promise.all([
+\t\t\t\tthis.loadHosts(),
+\t\t\t\tthis.loadPeriods(),
+\t\t\t\tthis.loadData(),
+\t\t\t\tthis.loadOUI()
+\t\t\t]);
+\t\t}, this));
+\t},
+
+\t/* /etc/config/dhcp 里的 config host（网络 → DHCP/DNS → 静态地址分配），
+\t * 取 ip 与 mac。一条都没有时置 null，调用方据此不过滤。 */
+\tloadStaticLeases() {
+\t\tconst leases = { ip: {}, mac: {}, count: 0 };
+
+\t\treturn L.resolveDefault(uci.load('dhcp'), null).then(function() {
+\t\t\ttry {
+\t\t\t\tfor (let s of uci.sections('dhcp', 'host')) {
+\t\t\t\t\tfor (let ip of String(s.ip || '').toLowerCase().split(/\\s+/))
+\t\t\t\t\t\tif (ip) {
+\t\t\t\t\t\t\tleases.ip[ip] = true;
+\t\t\t\t\t\t\tleases.count++;
+\t\t\t\t\t\t}
+
+\t\t\t\t\tfor (let mac of String(s.mac || '').toLowerCase().split(/\\s+/))
+\t\t\t\t\t\tif (mac) {
+\t\t\t\t\t\t\tleases.mac[mac] = true;
+\t\t\t\t\t\t\tleases.count++;
+\t\t\t\t\t\t}
+\t\t\t\t}
+\t\t\t}
+\t\t\tcatch (e) {
+\t\t\t\tleases.count = 0;
+\t\t\t}
+
+\t\t\tstaticLeases = leases.count ? leases : null;
+
+\t\t\treturn staticLeases;
+\t\t}).catch(function() {
+\t\t\tstaticLeases = null;
+\t\t\treturn null;
+\t\t});
+\t},
+"""),
+# 3) query()：白名单过滤，主机表 / 协议表 / IPv6 表 / 明细弹窗共用
+("""\t\tfor (let record of trafficData.data) {
+
+\t\t\tif (typeof(filter) === 'function' && filter(columns, record) !== true)
+\t\t\t\tcontinue;
+""",
+ """\t\tfor (let record of trafficData.data) {
+
+\t\t\t/* 只留 DHCP 静态租约里的终端：IP 命中租约地址，或 MAC 命中租约网卡
+\t\t\t * （后者把同一台设备的 IPv6 流量也带上）。放在这里过滤，主机表、
+\t\t\t * 协议表、IPv6 表和明细弹窗才是同一个口径。 */
+\t\t\tif (!isStaticLeaseRecord(columns, record))
+\t\t\t\tcontinue;
+
+\t\t\tif (typeof(filter) === 'function' && filter(columns, record) !== true)
+\t\t\t\tcontinue;
+"""),
+# 4) 没有静态租约时提示一次；顺带屏蔽没有 MAC 的记录（旧版的「其他」）
 ("""\t\tconst hostData = this.query(
 \t\t\tfunction(c, r) {
 \t\t\t\treturn (r[c.rx_bytes] > 0 || r[c.tx_bytes] > 0);
 \t\t\t},
 \t\t\t['mac'],
 """,
- """\t\tconst hostData = this.query(
+ """\t\tif (!staticLeases && !leaseHintShown && trafficData.data.length) {
+\t\t\tleaseHintShown = true;
+\t\t\tui.addNotification(null, E('p', _('No DHCP static lease configured, listing every host.')));
+\t\t}
+
+\t\tconst hostData = this.query(
 \t\t\tfunction(c, r) {
 \t\t\t\t// 屏蔽没有归属到终端的记录（nlbwmon 的 MAC 全零）：这类行就是
 \t\t\t\t// 旧版前端里的「其他」，会把休眠设备、路由器自身和上游侧流量
@@ -250,7 +370,7 @@ pairs = [
 \t\t\t},
 \t\t\t['mac'],
 """),
-# 2) key 只留给饼图标签（大写好看），锚点另取 ref 保留数据库原值
+# 5) key 只留给饼图标签（大写好看），锚点另取 ref 保留数据库原值
 ("""\t\t\tconst mac = rec.mac.toUpperCase();
 \t\t\tconst key = (mac !== '00:00:00:00:00:00') ? mac : rec.ip;
 \t\t\tconst dns = hostInfo[mac] ? hostInfo[mac].name : null;
@@ -264,7 +384,7 @@ pairs = [
 \t\t\tconst ref = hasMac ? rec.mac : rec.ip;
 \t\t\tconst dns = (hostInfo[mac] ? hostInfo[mac].name : null) || hostNames[rec.ip] || null;
 """),
-# 3) IP 列：锚点用 ref，文案仍用大写 MAC / IP
+# 6) IP 列：锚点用 ref，文案仍用大写 MAC / IP
 ("""\t\t\t\t\t'href':         '#' + rec.mac,
 \t\t\t\t\t'data-col':     'ip',
 \t\t\t\t\t'data-tooltip': _('Source IP')
@@ -275,7 +395,7 @@ pairs = [
 \t\t\t\t\t'data-tooltip': _('Source IP')
 \t\t\t\t}, hasMac ? mac : (rec.ip || _('other'))),
 """),
-# 4) 协议列：同一个锚点，否则两列点开的明细不一样
+# 7) 协议列：同一个锚点，否则两列点开的明细不一样
 ("""\t\t\t\t\t'href':         '#' + rec.mac,
 \t\t\t\t\t'data-col':     'layer7',
 """,
@@ -287,14 +407,17 @@ pairs = [
 for old, new in pairs:
 	n = src.count(old)
 	if n != 1:
-		raise SystemExit("ERROR: nlbwmon display.js anchor found %d times, expected 1" % n)
+		raise SystemExit("ERROR: nlbwmon display.js anchor found %d times, expected 1:\n%s" % (n, old))
+
+for old, new in pairs:
 	src = src.replace(old, new)
 
 open(p, 'w', encoding='utf-8', newline='').write(src)
-print("nlbwmon: unknown-MAC rows hidden, detail view joins on the raw MAC/IP (%s)" % p)
+
+print("nlbwmon: static-lease-only accounting, unknown-MAC rows hidden, detail joins on raw MAC/IP (%s)" % p)
 PYEOF
 else
-	echo "!! nlbwmon: display.js not found under feeds/luci; host detail may stay empty"
+	echo "!! nlbwmon: display.js not found under feeds/luci; static-lease filter not applied"
 fi
 
 # vnstat-wifi NSS 统计补丁：加速字节回填到无线 netdev 计数器
