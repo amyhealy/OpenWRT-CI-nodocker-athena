@@ -222,6 +222,11 @@ fi
 # 它头上，不至于只绑了 IPv4 地址就把 IPv6 整段丢掉。一条静态租约都没配时不过滤
 # （照旧列出全部终端），并在页面上提示一次，免得以为统计坏了。
 #
+# MAC 这一侧有个坑：一个 host 可以绑多块网卡（option mac 'aa:..' 'bb:..'），
+# uci RPC 这时返回的是数组。直接 String() 会被逗号拼成 "aa:..,bb:.." 这么一条
+# 假 MAC，白名单里永远匹配不上，于是绑了两块网卡的机器只剩 IPv4 的 IP 命中，
+# IPv6 那条全被滤掉（表现为「这台机器没有 IPv6 流量」）。必须 [].concat 摊平。
+#
 # 现象二：主机表里点任意一行的 MAC，弹窗里是「无数据」，可该行自己明明有连接
 # 数和流量。明细表的取数逻辑是拿锚点回查原始记录：
 #
@@ -298,20 +303,25 @@ const hostInfo = {};
 \t},
 
 \t/* /etc/config/dhcp 里的 config host（网络 → DHCP/DNS → 静态地址分配），
-\t * 取 ip 与 mac。一条都没有时置 null，调用方据此不过滤。 */
+\t * 取 ip 与 mac。一条都没有时置 null，调用方据此不过滤。
+\t *
+\t * 注意：一个 host 可以绑多个 MAC（option mac 'aa:..' 'bb:..'），uci RPC
+\t * 这时返回的是数组，直接 String() 会被逗号拼成一个 "aa:..,bb:.." 的假
+\t * MAC，白名单里就永远匹配不上——绑了两块网卡的机器会被当成没有 MAC，
+\t * 只剩 IPv4 那条 IP 命中，IPv6 全被滤掉。所以统一用 [].concat 摊平再切。 */
 \tloadStaticLeases() {
 \t\tconst leases = { ip: {}, mac: {}, count: 0 };
 
 \t\treturn L.resolveDefault(uci.load('dhcp'), null).then(function() {
 \t\t\ttry {
 \t\t\t\tfor (let s of uci.sections('dhcp', 'host')) {
-\t\t\t\t\tfor (let ip of String(s.ip || '').toLowerCase().split(/\\s+/))
+\t\t\t\t\tfor (let ip of [].concat(s.ip || []).join(' ').toLowerCase().split(/\\s+/))
 \t\t\t\t\t\tif (ip) {
 \t\t\t\t\t\t\tleases.ip[ip] = true;
 \t\t\t\t\t\t\tleases.count++;
 \t\t\t\t\t\t}
 
-\t\t\t\t\tfor (let mac of String(s.mac || '').toLowerCase().split(/\\s+/))
+\t\t\t\t\tfor (let mac of [].concat(s.mac || []).join(' ').toLowerCase().split(/\\s+/))
 \t\t\t\t\t\tif (mac) {
 \t\t\t\t\t\t\tleases.mac[mac] = true;
 \t\t\t\t\t\t\tleases.count++;
