@@ -206,22 +206,24 @@ else
 	echo "!! kernel: nf-flowtable-acct patch or pending-6.18 dir missing; per-IP rates may stay 0"
 fi
 
-# nlbwmon：MAC 解析不出来时用 IP 顶上，别把终端塞进"其他"
+# nlbwmon：明细表点开为空，以及「其他」行的修法
 # ---------------------------------------------------------------------------
-# 现象：LuCI「带宽监控」的主机表里，时不时有行"IP"列显示成「其他」，点开也只有
-# 一堆混在一起的流量；同一个终端过一会儿又会显示成 MAC 地址，看起来像随机乱跳。
+# 现象一：主机表里点任意一行的 MAC，弹窗里是「无数据」，可该行自己明明有连接数和
+# 流量。明细表的取数逻辑是拿锚点回查原始记录：
 #
-# 成因在 nlbwmon 的数据，不在 nlbwmon 的记账：nlbwmon 把每条 conntrack 归属到
-# 终端时走的是 MAC，ARP / 邻居表里查不到就写 00:00:00:00:00:00。设备休眠、
-# ARP 项过期、NUD 从 REACHABLE 掉到 STALE、路由器自身或上游侧地址，都会命中
-# 这个分支。而 LuCI 的主机表（display.js）虽然已经算出了 key = mac || ip，
-# 显示时却写成 (mac !== '00:00:00:00:00:00') ? mac : _('other')，直接把已知的
-# IP 丢掉换成「其他」，于是明明有 IP 的终端看起来"没有 IP"。
+#     const key = node.getAttribute('href').substr(1);
+#     ... (r[c.mac] === key || r[c.ip] === key) ...
 #
-# 修法：有 MAC 用 MAC，没有就退回 rec.ip（nlbwmon 的 -g family,mac,ip,layer7
-# 一直带着 ip 列），只在 ip 也缺失时才显示「其他」；点击行的锚点同步改成 key，
-# 否则所有无 MAC 的记录都会被当成同一台设备聚合，明细表全是混在一起的数。
-# 主机名再补一层 rrdns 反查（hostNames 以 IP 为键），无 MAC 时也能显示名字。
+# 主机表渲染的是大写 MAC（rec.mac.toUpperCase()），而锚点必须用数据库里的原值
+# （nlbwmon 存小写）。拿大写当锚点，r[c.mac] === key 永远不成立，明细自然是空的。
+# 所以锚点单独取 ref：有 MAC 用 rec.mac 原值，没有就用 rec.ip。
+#
+# 现象二：主机表的"IP"列时不时显示成「其他」，点开也只有一堆混在一起的流量。
+# nlbwmon 按 MAC 归属终端，ARP / 邻居表查不到就写 00:00:00:00:00:00——设备休眠、
+# ARP 过期、NUD 掉到 STALE、路由器自身或上游侧地址都会命中。这类行没有归属，
+# 直接整行不显示（表格、两张饼图和合计都吃同一份 hostData，一次全都去掉）。
+#
+# 主机名再补一层 rDNS 反查（hostNames 以 IP 为键），无 MAC 时也能显示名字。
 NLBW_JS=$(find ./feeds/luci -path '*luci-app-nlbwmon/htdocs/luci-static/resources/view/nlbw/display.js' 2>/dev/null | head -n 1)
 if [ -n "$NLBW_JS" ]; then
 	python3 - "$NLBW_JS" <<'PYEOF'
@@ -231,6 +233,7 @@ p = sys.argv[1]
 src = open(p, encoding='utf-8').read()
 
 pairs = [
+# 1) 没有 MAC 的记录整行不显示（就是旧版里的「其他」）
 ("""\t\tconst hostData = this.query(
 \t\t\tfunction(c, r) {
 \t\t\t\treturn (r[c.rx_bytes] > 0 || r[c.tx_bytes] > 0);
@@ -241,13 +244,13 @@ pairs = [
 \t\t\tfunction(c, r) {
 \t\t\t\t// 屏蔽没有归属到终端的记录（nlbwmon 的 MAC 全零）：这类行就是
 \t\t\t\t// 旧版前端里的「其他」，会把休眠设备、路由器自身和上游侧流量
-\t\t\t\t// 混成一条，点开也只有一坨分不清的数。表格、饼图和合计都吃这
-\t\t\t\t// 一份 hostData，所以是整行不出现，而不是只改个显示文案。
+\t\t\t\t// 混成一条，点开也只有一坨分不清的数。
 \t\t\t\treturn ((r[c.rx_bytes] > 0 || r[c.tx_bytes] > 0) &&
 \t\t\t\t        String(r[c.mac]).toUpperCase() !== '00:00:00:00:00:00');
 \t\t\t},
 \t\t\t['mac'],
 """),
+# 2) key 只留给饼图标签（大写好看），锚点另取 ref 保留数据库原值
 ("""\t\t\tconst mac = rec.mac.toUpperCase();
 \t\t\tconst key = (mac !== '00:00:00:00:00:00') ? mac : rec.ip;
 \t\t\tconst dns = hostInfo[mac] ? hostInfo[mac].name : null;
@@ -255,22 +258,28 @@ pairs = [
  """\t\t\tconst mac = rec.mac.toUpperCase();
 \t\t\tconst hasMac = (mac !== '00:00:00:00:00:00');
 \t\t\tconst key = hasMac ? mac : rec.ip;
+\t\t\t// 明细表拿 href 里的值去比对原始记录（r[c.mac] === key || r[c.ip] === key），
+\t\t\t// 而 nlbwmon 的 MAC 是小写、key 是大写，直接比会全部落空，弹窗就剩「无数据」。
+\t\t\t// 锚点单独取 ref，保留数据库原值。
+\t\t\tconst ref = hasMac ? rec.mac : rec.ip;
 \t\t\tconst dns = (hostInfo[mac] ? hostInfo[mac].name : null) || hostNames[rec.ip] || null;
 """),
+# 3) IP 列：锚点用 ref，文案仍用大写 MAC / IP
 ("""\t\t\t\t\t'href':         '#' + rec.mac,
 \t\t\t\t\t'data-col':     'ip',
 \t\t\t\t\t'data-tooltip': _('Source IP')
 \t\t\t\t}, (mac !== '00:00:00:00:00:00') ? mac : _('other')),
 """,
- """\t\t\t\t\t'href':         '#' + key,
+ """\t\t\t\t\t'href':         '#' + ref,
 \t\t\t\t\t'data-col':     'ip',
 \t\t\t\t\t'data-tooltip': _('Source IP')
 \t\t\t\t}, hasMac ? mac : (rec.ip || _('other'))),
 """),
+# 4) 协议列：同一个锚点，否则两列点开的明细不一样
 ("""\t\t\t\t\t'href':         '#' + rec.mac,
 \t\t\t\t\t'data-col':     'layer7',
 """,
- """\t\t\t\t\t'href':         '#' + key,
+ """\t\t\t\t\t'href':         '#' + ref,
 \t\t\t\t\t'data-col':     'layer7',
 """),
 ]
@@ -282,10 +291,10 @@ for old, new in pairs:
 	src = src.replace(old, new)
 
 open(p, 'w', encoding='utf-8', newline='').write(src)
-print("nlbwmon: unknown-MAC rows now show the IP instead of 'other' (%s)" % p)
+print("nlbwmon: unknown-MAC rows hidden, detail view joins on the raw MAC/IP (%s)" % p)
 PYEOF
 else
-	echo "!! nlbwmon: display.js not found under feeds/luci; host rows may still show 'other'"
+	echo "!! nlbwmon: display.js not found under feeds/luci; host detail may stay empty"
 fi
 
 # vnstat-wifi NSS 统计补丁：加速字节回填到无线 netdev 计数器
